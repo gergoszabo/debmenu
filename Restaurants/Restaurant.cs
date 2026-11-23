@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using debmenu.Logging;
 using debmenu.Caching;
@@ -96,13 +98,16 @@ public abstract class Restaurant(string url,
             if (cached is not null)
             {
                 logger.Information("[{Class}] Page unchanged, using cached offers", GetType().Name);
-                return cached;
+                return cached.Value.Offers;
             }
             logger.Warning("[{Class}] Page unchanged but no cached offers available, fetching anyway", GetType().Name);
         }
 
         var offers = await fetchWorkflow();
-        await resultCache.SetAsync(GetType().Name, offers);
+        // The source content identity cannot be derived from the parsed offers alone (dates are
+        // filtered out), so it is stored as an empty placeholder until the fetch workflow reports
+        // its own source hash.
+        await resultCache.SetAsync(GetType().Name, offers, string.Empty);
         return offers;
     }
 
@@ -133,6 +138,7 @@ public abstract class Restaurant(string url,
             ?? throw new OfferExtractionException(debmenu_Resources_ErrorMessages.FailedToExtractOffersFromImage);
 
         var offers = ParseInferenceResponseAsOffers(offersJson);
+        SourceContentHash = ComputeSha256Hex(imageBytes);
 
         LogInferenceCost();
         return offers;
@@ -145,9 +151,22 @@ public abstract class Restaurant(string url,
         var offersJson = await ExtractOffersFromText(textContent) ?? throw new OfferExtractionException(debmenu_Resources_ErrorMessages.FailedToExtractOffersFromPage);
 
         var offers = ParseInferenceResponseAsOffers(offersJson);
+        SourceContentHash = ComputeSha256Hex(Encoding.UTF8.GetBytes(textContent));
 
         LogInferenceCost();
         return offers;
+    }
+
+    /// <summary>
+    /// SHA-256 hex identity of the source content (image bytes, or page text) that produced the
+    /// most recent workflow result, for storage alongside cached offers.
+    /// </summary>
+    protected string SourceContentHash { get; private set; } = string.Empty;
+
+    private static string ComputeSha256Hex(byte[] content)
+    {
+        var hash = SHA256.HashData(content);
+        return Convert.ToHexString(hash).ToLowerInvariant();
     }
 
     /// <summary>

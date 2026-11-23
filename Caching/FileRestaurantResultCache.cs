@@ -13,7 +13,7 @@ public class FileRestaurantResultCache(IPathProvider pathProvider, ILogger logge
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
     /// <inheritdoc/>
-    public async Task<Dictionary<string, List<string>>?> GetAsync(string restaurantName)
+    public async Task<(Dictionary<string, List<string>> Offers, string ContentHash)?> GetAsync(string restaurantName)
     {
         using var op = logger.CreateTimedOperation(GetType(), nameof(GetAsync), restaurantName);
 
@@ -22,35 +22,36 @@ public class FileRestaurantResultCache(IPathProvider pathProvider, ILogger logge
             return null;
 
         var json = await File.ReadAllTextAsync(filePath);
-        var all = JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, List<string>>>>(json, JsonOptions);
+        var all = JsonSerializer.Deserialize<Dictionary<string, RestaurantResultCacheEntry>>(json, JsonOptions);
 
-        var offers = all?.GetValueOrDefault(restaurantName);
-        if (offers is not null)
+        if (all is not null && all.TryGetValue(restaurantName, out var entry) && entry is not null)
+        {
             logger.Information("[{Class}] Cache hit for {Restaurant}", GetType().Name, restaurantName);
-        else
-            logger.Information("[{Class}] Cache miss for {Restaurant}", GetType().Name, restaurantName);
+            return (entry.Offers, entry.ContentHash);
+        }
 
-        return offers;
+        logger.Information("[{Class}] Cache miss for {Restaurant}", GetType().Name, restaurantName);
+        return null;
     }
 
     /// <inheritdoc/>
-    public async Task SetAsync(string restaurantName, Dictionary<string, List<string>> offers)
+    public async Task SetAsync(string restaurantName, Dictionary<string, List<string>> offers, string contentHash)
     {
         using var op = logger.CreateTimedOperation(GetType(), nameof(SetAsync), restaurantName);
 
         var filePath = pathProvider.Combine("Cache", "offers.json");
-        Dictionary<string, Dictionary<string, List<string>>> all;
+        Dictionary<string, RestaurantResultCacheEntry> all;
         if (File.Exists(filePath))
         {
             var json = await File.ReadAllTextAsync(filePath);
-            all = JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, List<string>>>>(json, JsonOptions) ?? [];
+            all = JsonSerializer.Deserialize<Dictionary<string, RestaurantResultCacheEntry>>(json, JsonOptions) ?? [];
         }
         else
         {
             all = [];
         }
 
-        all[restaurantName] = offers;
+        all[restaurantName] = new(offers, contentHash);
 
         var newJson = JsonSerializer.Serialize(all, JsonOptions);
         await AtomicFileWriter.WriteTextAtomicAsync(filePath, newJson);
@@ -58,3 +59,9 @@ public class FileRestaurantResultCache(IPathProvider pathProvider, ILogger logge
         logger.Information("[{Class}] Cached offers for {Restaurant} ({Count} days)", GetType().Name, restaurantName, offers.Count);
     }
 }
+
+/// <summary>
+/// A single per-restaurant cache entry: the parsed offers plus the identity of the source
+/// content they were computed from.
+/// </summary>
+public record RestaurantResultCacheEntry(Dictionary<string, List<string>> Offers, string ContentHash);

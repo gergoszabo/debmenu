@@ -120,7 +120,7 @@ public class FileCachingTests : TestContextBase
     }
 
     [TestMethod]
-    public async Task ResultCache_SetAsync_ThenGetAsync_ReturnsStoredOffers()
+    public async Task ResultCache_SetAsync_ThenGetAsync_ReturnsStoredOffersAndContentHash()
     {
         // Arrange
         var cache = CreateResultCache();
@@ -128,13 +128,16 @@ public class FileCachingTests : TestContextBase
         {
             ["2026-11-23"] = ["Krémleves", "Lecsó"],
         };
+        const string contentHash = "abc123";
 
         // Act
-        await cache.SetAsync("Govinda", offers);
+        await cache.SetAsync("Govinda", offers, contentHash);
         var result = await cache.GetAsync("Govinda");
 
         // Assert
-        result.Should().BeEquivalentTo(offers);
+        result.Should().NotBeNull();
+        result!.Value.Offers.Should().BeEquivalentTo(offers);
+        result.Value.ContentHash.Should().Be(contentHash);
     }
 
     [TestMethod]
@@ -142,7 +145,7 @@ public class FileCachingTests : TestContextBase
     {
         // Arrange
         var cache = CreateResultCache();
-        await cache.SetAsync("Govinda", new Dictionary<string, List<string>> { ["d"] = ["x"] });
+        await cache.SetAsync("Govinda", new Dictionary<string, List<string>> { ["d"] = ["x"] }, "hash-1");
 
         // Act
         var result = await cache.GetAsync("Viktoria");
@@ -157,17 +160,19 @@ public class FileCachingTests : TestContextBase
         // Arrange
         var cache = CreateResultCache();
         var offersA = new Dictionary<string, List<string>> { ["a"] = ["1"] };
-        await cache.SetAsync("RestaurantA", offersA);
+        await cache.SetAsync("RestaurantA", offersA, "hash-a");
 
         // Act
         var offersB = new Dictionary<string, List<string>> { ["b"] = ["2"] };
-        await cache.SetAsync("RestaurantB", offersB);
+        await cache.SetAsync("RestaurantB", offersB, "hash-b");
         var resultA = await cache.GetAsync("RestaurantA");
         var resultB = await cache.GetAsync("RestaurantB");
 
         // Assert
-        resultA.Should().BeEquivalentTo(offersA);
-        resultB.Should().BeEquivalentTo(offersB);
+        resultA!.Value.Offers.Should().BeEquivalentTo(offersA);
+        resultA.Value.ContentHash.Should().Be("hash-a");
+        resultB!.Value.Offers.Should().BeEquivalentTo(offersB);
+        resultB.Value.ContentHash.Should().Be("hash-b");
     }
 
     [TestMethod]
@@ -175,15 +180,16 @@ public class FileCachingTests : TestContextBase
     {
         // Arrange
         var cache = CreateResultCache();
-        await cache.SetAsync("Govinda", new Dictionary<string, List<string>> { ["old"] = ["x"] });
+        await cache.SetAsync("Govinda", new Dictionary<string, List<string>> { ["old"] = ["x"] }, "hash-old");
 
         // Act
         var offers = new Dictionary<string, List<string>> { ["new"] = ["y"] };
-        await cache.SetAsync("Govinda", offers);
+        await cache.SetAsync("Govinda", offers, "hash-new");
         var result = await cache.GetAsync("Govinda");
 
         // Assert
-        result.Should().BeEquivalentTo(offers);
+        result!.Value.Offers.Should().BeEquivalentTo(offers);
+        result.Value.ContentHash.Should().Be("hash-new");
     }
 
     // ---------- helpers ----------
