@@ -56,5 +56,5 @@ The current date is {DateTime.UtcNow:yyyy-MM-dd}.";
     /// <summary>
     /// Year grounding prompt, computed per call so a long-lived host never grounds to a stale year.
     /// </summary>
-    public static string YearGrounding => $"The current year is {DateTime.UtcNow.Year}.";
+    public static string YearGrounding => $"Dates without year should use {DateTime.UtcNow.Year} instead of assuming/guessing one.";
 }
